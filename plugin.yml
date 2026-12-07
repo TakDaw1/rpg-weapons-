@@ -1,0 +1,15 @@
+name: RpgWeapons
+version: '${project.version}'
+main: id.rpgweapons.RpgWeaponsPlugin
+api-version: '1.21'
+description: Senjata RPG dengan desain custom, animasi, efek, dan combat sendiri
+commands:
+  rpgweapon:
+    description: Perintah admin RpgWeapons
+    usage: /<command> <give|list|reload>
+    aliases: [rw]
+    permission: rpgweapons.admin
+permissions:
+  rpgweapons.admin:
+    description: Akses perintah admin
+    default: op
