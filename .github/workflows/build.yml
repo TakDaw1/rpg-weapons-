@@ -1,16 +1,44 @@
-name: Build
-on: [push, workflow_dispatch]
+
+name: Build RPG Weapons
+
+on:
+  push:
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
-      - run: mvn -B package
-      - uses: actions/upload-artifact@v4
+          java-version: '21'
+          cache: maven
+
+      - name: Extract source ZIP
+        run: unzip -o RpgWeapons-source.zip -d source
+
+      - name: Locate Maven project
+        id: project
+        run: |
+          POM=$(find source -name pom.xml -print -quit)
+          if [ -z "$POM" ]; then
+            echo "pom.xml tidak ditemukan!"
+            exit 1
+          fi
+          echo "pom=$(realpath "$POM")" >> "$GITHUB_OUTPUT"
+
+      - name: Build plugin
+        run: mvn --batch-mode clean package -f "${{ steps.project.outputs.pom }}"
+
+      - name: Upload JAR
+        uses: actions/upload-artifact@v4
         with:
-          name: RpgWeapons
-          path: target/RpgWeapons.jar
+          name: RPG-Weapons
+          path: source/**/target/*.jar
+          
