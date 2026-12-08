@@ -21,7 +21,7 @@ jobs:
           cache: maven
 
       - name: Extract source ZIP
-        run: unzip -o RpgWeapons-source.zip -d source
+        run: unzip -o RpgWeapons-source-fixed.zip -d source
 
       - name: Locate Maven project
         id: project
