@@ -1,10 +1,11 @@
 
-name: Build RpgWeapons
+name: Build RpgWeapons 1.1.0
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -14,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Source
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Java 21
@@ -24,23 +25,30 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Build Plugin
+      - name: Extract Source ZIP
         run: |
-          if [ -f pom.xml ]; then
-            POM="pom.xml"
-          elif [ -f RpgWeapons/pom.xml ]; then
-            POM="RpgWeapons/pom.xml"
-          else
-            echo "pom.xml tidak ditemukan!"
-            exit 1
-          fi
+          unzip -q RpgWeapons-source-v2.zip -d source
 
-          mvn -B -f "$POM" clean package
+      - name: Build Plugin
+        run: mvn -B clean package
+        working-directory: source/RpgWeapons
 
-      - name: Upload Plugin
+      - name: Verify Plugin
+        working-directory: source/RpgWeapons
+        run: |
+          JAR="target/RpgWeapons.jar"
+
+          test -f "$JAR"
+          jar tf "$JAR" | grep -qx "plugin.yml"
+          jar tf "$JAR" | grep -qx "id/rpgweapons/RpgWeaponsPlugin.class"
+          jar tf "$JAR" | grep -qx "RpgWeaponsPack.zip"
+
+          echo "RpgWeapons berhasil diverifikasi!"
+
+      - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
           name: RpgWeapons-1.1.0
-          path: '**/target/RpgWeapons.jar'
+          path: source/RpgWeapons/target/RpgWeapons.jar
           if-no-files-found: error
           
