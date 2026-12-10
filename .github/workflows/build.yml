@@ -1,5 +1,5 @@
 
-name: Build RpgWeapons V3
+name: Build RpgWeapons V3 Fixed
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
 
       - name: Extract Source ZIP
         run: |
-          unzip -q RpgWeapons-sourcev3.zip -d source
+          unzip -q RpgWeapons-sourcev3-fixed.zip -d source
 
       - name: Setup Java 21
         uses: actions/setup-java@v5
@@ -41,12 +41,12 @@ jobs:
           jar tf "$JAR" | grep -qx "plugin.yml"
           jar tf "$JAR" | grep -qx "id/rpgweapons/RpgWeaponsPlugin.class"
 
-          echo "RpgWeapons V3 berhasil diverifikasi!"
+          echo "RpgWeapons V3 Fixed berhasil diverifikasi!"
 
       - name: Upload Plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: RpgWeapons-V3
+          name: RpgWeapons-V3-Fixed
           path: source/RpgWeapons/target/*.jar
           if-no-files-found: error
           
