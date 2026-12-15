@@ -1,15 +1,17 @@
 
-name: Build RpgWeapons v6
+name: Build RpgWeapons v6 Katana
 
 on:
   push:
     branches:
       - main
       - master
+
   pull_request:
     branches:
       - main
       - master
+
   workflow_dispatch:
 
 permissions:
@@ -17,56 +19,91 @@ permissions:
 
 jobs:
   build:
-    name: Build RpgWeapons
+    name: Compile RpgWeapons
     runs-on: ubuntu-latest
 
     steps:
-      # Mengambil source code repository
+      # 1. Checkout repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # Mengatur Java 21
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      # 2. Setup Java 21
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
 
-      # Mencari pom.xml secara otomatis
+      # 3. Locate or extract source code
       - name: Locate Maven Project
         id: project
         shell: bash
         run: |
-          POM_PATH=$(find . -type f -name pom.xml \
+          set -e
+
+          POM_PATH=$(find "$GITHUB_WORKSPACE" \
+            -type f -name pom.xml \
             -not -path '*/.git/*' \
             -not -path '*/target/*' \
             -print -quit)
 
           if [ -z "$POM_PATH" ]; then
-            echo "ERROR: pom.xml tidak ditemukan!"
-            exit 1
+            echo "pom.xml not found. Searching ZIP archives..."
+
+            mkdir -p "$RUNNER_TEMP/rpg-source"
+
+            FOUND=false
+
+            while IFS= read -r ZIP_FILE; do
+              TEMP_DIR=$(mktemp -d "$RUNNER_TEMP/rpg-source/src.XXXXXX")
+
+              if unzip -q "$ZIP_FILE" -d "$TEMP_DIR"; then
+                POM_PATH=$(find "$TEMP_DIR" \
+                  -type f -name pom.xml \
+                  -print -quit)
+
+                if [ -n "$POM_PATH" ]; then
+                  FOUND=true
+                  break
+                fi
+              fi
+
+              rm -rf "$TEMP_DIR"
+            done < <(find "$GITHUB_WORKSPACE" \
+              -type f -name '*.zip')
+
+            if [ "$FOUND" != "true" ]; then
+              echo "ERROR: No Maven project found!"
+              echo "Ensure pom.xml or a source ZIP exists in repository."
+              exit 1
+            fi
           fi
 
           PROJECT_DIR=$(dirname "$POM_PATH")
 
-          echo "Maven project ditemukan: $PROJECT_DIR"
+          echo "Project found: $PROJECT_DIR"
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
 
-      # Membersihkan dan membangun plugin
+      # 4. Build plugin
       - name: Build with Maven
         shell: bash
         run: |
+          set -e
+
           cd "${{ steps.project.outputs.project_dir }}"
 
-          echo "Starting Maven build..."
+          echo "================================"
+          echo "Building RpgWeapons v6 Katana"
+          echo "================================"
 
           mvn -B clean package
 
-      # Menyiapkan hasil build
-      - name: Prepare Plugin Artifact
+      # 5. Collect JAR files
+      - name: Collect Plugin
         shell: bash
         run: |
+          set -e
+
           mkdir -p "$GITHUB_WORKSPACE/build-output"
 
           find "${{ steps.project.outputs.project_dir }}/target" \
@@ -77,17 +114,18 @@ jobs:
             -exec cp {} "$GITHUB_WORKSPACE/build-output/" \;
 
           if [ -z "$(ls -A "$GITHUB_WORKSPACE/build-output")" ]; then
-            echo "ERROR: File JAR tidak ditemukan!"
+            echo "ERROR: No JAR generated!"
             exit 1
           fi
 
+          echo "Build output:"
           ls -lh "$GITHUB_WORKSPACE/build-output"
 
-      # Mengunggah plugin hasil build
-      - name: Upload Plugin JAR
+      # 6. Upload compiled plugin
+      - name: Upload RpgWeapons JAR
         uses: actions/upload-artifact@v4
         with:
-          name: RpgWeapons-v6-katana
+          name: RpgWeapons-v6-Katana
           path: build-output/*.jar
           if-no-files-found: error
           retention-days: 14
