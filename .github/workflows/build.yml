@@ -1,5 +1,5 @@
 
-name: Build RpgWeapons v6 Katana
+name: Build RpgWeapons v6.1 Katana
 
 on:
   push:
@@ -93,7 +93,7 @@ jobs:
           cd "${{ steps.project.outputs.project_dir }}"
 
           echo "================================"
-          echo "Building RpgWeapons v6 Katana"
+          echo "Building RpgWeapons v6.1 Katana"
           echo "================================"
 
           mvn -B clean package
@@ -125,7 +125,7 @@ jobs:
       - name: Upload RpgWeapons JAR
         uses: actions/upload-artifact@v4
         with:
-          name: RpgWeapons-v6-Katana
+          name: RpgWeapons-v6.1-Katana
           path: build-output/*.jar
           if-no-files-found: error
           retention-days: 14
