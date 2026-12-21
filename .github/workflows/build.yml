@@ -1,132 +1,311 @@
 
-name: Build RpgWeapons v6.1 Katana
+name: Build RpgWeapons
 
 on:
+  workflow_dispatch:
+
   push:
     branches:
       - main
       - master
-
-  pull_request:
-    branches:
-      - main
-      - master
-
-  workflow_dispatch:
+    paths:
+      - '**/*.zip'
+      - '*.zip'
+      - '.github/workflows/build.yml'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Compile RpgWeapons
+    name: Build RpgWeapons Plugin
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout repository
-      - name: Checkout Repository
+      # ==========================================
+      # 1. CHECKOUT
+      # ==========================================
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      # 2. Setup Java 21
-      - name: Setup Java 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
+      # ==========================================
+      # 2. DETECT SOURCE ZIP AND VERSION
+      # ==========================================
+      - name: Detect RpgWeapons ZIP
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
 
-      # 3. Locate or extract source code
-      - name: Locate Maven Project
+          python3 - <<'PY'
+          import os
+          import re
+          import zipfile
+          from pathlib import Path
+
+          candidates = []
+
+          for path in Path(".").rglob("*"):
+              if not path.is_file():
+                  continue
+
+              if path.suffix.lower() != ".zip":
+                  continue
+
+              if ".git" in path.parts or "output" in path.parts:
+                  continue
+
+              if not path.stem.lower().startswith("rpgweapons"):
+                  continue
+
+              try:
+                  with zipfile.ZipFile(path) as archive:
+                      names = archive.namelist()
+
+                      if not any(
+                          name.endswith("pom.xml")
+                          for name in names
+                      ):
+                          continue
+
+                      # Mendeteksi versi dari nama ZIP.
+                      match = re.search(
+                          r'v?(\d+(?:[._-]\d+)*)',
+                          path.stem,
+                          re.IGNORECASE
+                      )
+
+                      if match:
+                          raw_version = match.group(1)
+                          version = raw_version.replace("_", ".").replace("-", ".")
+                          version_key = tuple(
+                              int(x) for x in re.findall(r'\d+', raw_version)
+                          )
+                      else:
+                          version = "unversioned"
+                          version_key = (-1,)
+
+                      candidates.append(
+                          (version_key, path, version)
+                      )
+
+              except (zipfile.BadZipFile, OSError):
+                  continue
+
+          if not candidates:
+              raise SystemExit(
+                  "ERROR: RpgWeapons source ZIP dengan pom.xml tidak ditemukan!"
+              )
+
+          candidates.sort(
+              key=lambda item: item[0],
+              reverse=True
+          )
+
+          _, selected, version = candidates[0]
+
+          print("================================")
+          print("Selected ZIP:", selected)
+          print("Detected version:", version)
+          print("================================")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"zip_path={selected}\n")
+              f.write(f"version={version}\n")
+          PY
+
+      # ==========================================
+      # 3. EXTRACT SOURCE
+      # ==========================================
+      - name: Extract source ZIP
+        env:
+          ZIP_PATH: ${{ steps.detect.outputs.zip_path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          rm -rf source
+          mkdir -p source
+
+          python3 - <<'PY'
+          import os
+          import zipfile
+          from pathlib import Path
+
+          archive_path = Path(os.environ["ZIP_PATH"])
+          destination = Path("source").resolve()
+
+          with zipfile.ZipFile(archive_path) as archive:
+
+              for member in archive.infolist():
+                  target = (
+                      destination / member.filename
+                  ).resolve()
+
+                  if not target.is_relative_to(destination):
+                      raise SystemExit(
+                          f"Unsafe ZIP path: {member.filename}"
+                      )
+
+              archive.extractall(destination)
+
+          print("RpgWeapons source extracted successfully.")
+          PY
+
+      # ==========================================
+      # 4. LOCATE MAVEN PROJECT
+      # ==========================================
+      - name: Locate Maven project
         id: project
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          POM_PATH=$(find "$GITHUB_WORKSPACE" \
-            -type f -name pom.xml \
-            -not -path '*/.git/*' \
-            -not -path '*/target/*' \
-            -print -quit)
+          mapfile -t POMS < <(
+            find source -type f -name pom.xml
+          )
 
-          if [ -z "$POM_PATH" ]; then
-            echo "pom.xml not found. Searching ZIP archives..."
-
-            mkdir -p "$RUNNER_TEMP/rpg-source"
-
-            FOUND=false
-
-            while IFS= read -r ZIP_FILE; do
-              TEMP_DIR=$(mktemp -d "$RUNNER_TEMP/rpg-source/src.XXXXXX")
-
-              if unzip -q "$ZIP_FILE" -d "$TEMP_DIR"; then
-                POM_PATH=$(find "$TEMP_DIR" \
-                  -type f -name pom.xml \
-                  -print -quit)
-
-                if [ -n "$POM_PATH" ]; then
-                  FOUND=true
-                  break
-                fi
-              fi
-
-              rm -rf "$TEMP_DIR"
-            done < <(find "$GITHUB_WORKSPACE" \
-              -type f -name '*.zip')
-
-            if [ "$FOUND" != "true" ]; then
-              echo "ERROR: No Maven project found!"
-              echo "Ensure pom.xml or a source ZIP exists in repository."
-              exit 1
-            fi
-          fi
-
-          PROJECT_DIR=$(dirname "$POM_PATH")
-
-          echo "Project found: $PROJECT_DIR"
-          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-
-      # 4. Build plugin
-      - name: Build with Maven
-        shell: bash
-        run: |
-          set -e
-
-          cd "${{ steps.project.outputs.project_dir }}"
-
-          echo "================================"
-          echo "Building RpgWeapons v6.1 Katana"
-          echo "================================"
-
-          mvn -B clean package
-
-      # 5. Collect JAR files
-      - name: Collect Plugin
-        shell: bash
-        run: |
-          set -e
-
-          mkdir -p "$GITHUB_WORKSPACE/build-output"
-
-          find "${{ steps.project.outputs.project_dir }}/target" \
-            -maxdepth 1 \
-            -type f \
-            -name '*.jar' \
-            ! -name 'original-*' \
-            -exec cp {} "$GITHUB_WORKSPACE/build-output/" \;
-
-          if [ -z "$(ls -A "$GITHUB_WORKSPACE/build-output")" ]; then
-            echo "ERROR: No JAR generated!"
+          if [ "${#POMS[@]}" -eq 0 ]; then
+            echo "::error::pom.xml tidak ditemukan!"
             exit 1
           fi
 
-          echo "Build output:"
-          ls -lh "$GITHUB_WORKSPACE/build-output"
+          if [ "${#POMS[@]}" -gt 1 ]; then
+            echo "::error::Ditemukan beberapa pom.xml."
+            printf '%s\n' "${POMS[@]}"
+            exit 1
+          fi
 
-      # 6. Upload compiled plugin
+          POM="${POMS[0]}"
+          PROJECT_DIR="$(dirname "$POM")"
+
+          echo "Maven project: $PROJECT_DIR"
+
+          echo "pom_path=$POM" >> "$GITHUB_OUTPUT"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+      # ==========================================
+      # 5. SETUP JAVA 25
+      # ==========================================
+      - name: Setup Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: ${{ steps.project.outputs.pom_path }}
+
+      # ==========================================
+      # 6. MAVEN BUILD
+      # ==========================================
+      - name: Build RpgWeapons
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "================================"
+          echo "Building RpgWeapons"
+          echo "Java Version:"
+          java -version
+          echo "Maven Version:"
+          mvn -version
+          echo "================================"
+
+          SUCCESS=0
+
+          for ATTEMPT in 1 2 3; do
+
+            echo "Build attempt $ATTEMPT / 3"
+
+            if mvn -B -ntp package \
+              -Dmaven.wagon.http.retryHandler.count=5; then
+
+              SUCCESS=1
+              break
+            fi
+
+            if [ "$ATTEMPT" -lt 3 ]; then
+              WAIT=$((ATTEMPT * 20))
+              echo "Build gagal. Menunggu ${WAIT} detik..."
+              sleep "$WAIT"
+            fi
+
+          done
+
+          if [ "$SUCCESS" -ne 1 ]; then
+            echo "::error::Maven build gagal setelah 3 percobaan."
+            exit 1
+          fi
+
+          echo "BUILD SUCCESS!"
+
+      # ==========================================
+      # 7. COLLECT AND RENAME JAR
+      # ==========================================
+      - name: Collect generated JAR
+        env:
+          VERSION: ${{ steps.detect.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p output
+
+          mapfile -t JARS < <(
+            find source -type f \
+              -path "*/target/*.jar" \
+              ! -name "*-sources.jar" \
+              ! -name "*-javadoc.jar" \
+              ! -name "original-*.jar"
+          )
+
+          if [ "${#JARS[@]}" -eq 0 ]; then
+            echo "::error::JAR hasil build tidak ditemukan!"
+            exit 1
+          fi
+
+          if [ "${#JARS[@]}" -gt 1 ]; then
+            echo "::error::Ditemukan beberapa JAR utama. Perlu menentukan JAR yang benar."
+            printf '%s\n' "${JARS[@]}"
+            exit 1
+          fi
+
+          OUTPUT_NAME="RpgWeapons-${VERSION}.jar"
+
+          cp "${JARS[0]}" "output/${OUTPUT_NAME}"
+
+          echo "================================"
+          echo "BUILD OUTPUT"
+          echo "================================"
+
+          ls -lh output/
+
+      # ==========================================
+      # 8. UPLOAD ARTIFACT
+      # ==========================================
       - name: Upload RpgWeapons JAR
         uses: actions/upload-artifact@v4
         with:
-          name: RpgWeapons-v6.1-Katana
-          path: build-output/*.jar
+          name: RpgWeapons-${{ steps.detect.outputs.version }}
+          path: output/*.jar
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+
+      # ==========================================
+      # 9. BUILD SUMMARY
+      # ==========================================
+      - name: Build Summary
+        if: success()
+        env:
+          VERSION: ${{ steps.detect.outputs.version }}
+        run: |
+          {
+            echo "## RpgWeapons Build Successful"
+            echo ""
+            echo "- Version: ${VERSION}"
+            echo "- Java: 25"
+            echo "- Minecraft: 1.21.11"
+            echo "- Output: RpgWeapons-${VERSION}.jar"
+          } >> "$GITHUB_STEP_SUMMARY"
           
